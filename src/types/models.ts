@@ -1,3 +1,6 @@
+import type { ReasoningEffort } from '../utils/anthropicHelper';
+
+export type { ReasoningEffort };
 export type LanguageMode = 'translate_needed' | 'direct_foreign';
 
 export type DrillMilestone = 50 | 150 | 300 | 500;
@@ -56,6 +59,8 @@ export interface AppSettings {
     baseUrl: string;
     apiKey: string;
     model: string;
+    maxTokens?: number | undefined;
+    reasoningEffort?: ReasoningEffort | undefined;
     customPrompt?: string | undefined;
     customPrompts?: Record<string, string> | undefined;
     useProxy?: boolean | undefined;

@@ -12,6 +12,7 @@
     "src/utils/themeManager.ts",
     "src/services/translationService.ts",
     "src/utils/urlHelper.ts",
+    "src/utils/anthropicHelper.ts",
     "src/utils/textAlignment.ts",
     "src/utils/speechHelper.ts",
     "src/services/dictionaryService.ts",

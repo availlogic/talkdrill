@@ -436,6 +436,116 @@ test.describe('TalkDrill E2E Journeys', () => {
       await expect(page.getByText('for keyboard shortcuts')).not.toBeVisible();
     }
   });
+
+  test('E2E-SCN-009: Reasoning Model Multi-Block (thinking + text) Translation & Word Lookup Flow', async ({ page }) => {
+    const capturedPayloads: Array<Record<string, unknown>> = [];
+
+    // Intercept same-origin Anthropic proxy for both Translation and Word Lookup
+    await page.route('**/api/proxy/anthropic', async (route) => {
+      const postData = route.request().postDataJSON() as Record<string, unknown>;
+      capturedPayloads.push(postData);
+
+      const systemText = String(postData.system ?? '');
+      if (systemText.includes('lexicographer')) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            model: String(postData.model ?? 'reasoning-model'),
+            stop_reason: 'end_turn',
+            content: [
+              { type: 'thinking', thinking: 'Analyzing Spanish verb cobras in restaurant context...' },
+              {
+                type: 'text',
+                text: JSON.stringify({
+                  ipa: '/ˈko.βɾas/',
+                  partOfSpeech: 'verb',
+                  translation: 'you charge / bring the bill',
+                  contextNote: 'Colloquial Spain phrasing when asking to pay',
+                }),
+              },
+            ],
+          }),
+        });
+        return;
+      }
+
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          model: String(postData.model ?? 'reasoning-model'),
+          stop_reason: 'end_turn',
+          content: [
+            { type: 'thinking', thinking: 'Translating draft into natural spoken Castilian Spanish...' },
+            { type: 'text', text: '¿Nos cobras, por favor?' },
+          ],
+          usage: { input_tokens: 18, output_tokens: 42 },
+        }),
+      });
+    });
+
+    // 1. Configure Anthropic-compatible endpoint, Max Tokens, and Reasoning Effort in Settings
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await expect(page.getByText('Translation Engine (BYOK)')).toBeVisible();
+
+    await page.getByLabel(/Anthropic-compatible Base URL/i).fill('https://api.example.com/anthropic/v1/messages');
+    await page.getByLabel(/Model Name/i).fill('reasoning-model-v4');
+    await page.getByLabel(/^API Key/i).fill('sk-test-reasoning-key');
+    await page.getByLabel(/Max Tokens/i).fill('3072');
+    await page.getByLabel(/Reasoning Effort/i).selectOption('low');
+
+    await page.getByRole('button', { name: 'Save Translation Settings' }).click();
+    await expect(page.getByText('Translation configuration saved.')).toBeVisible();
+
+    // 2. Navigate to Corpus Studio and run "Translate to Spoken Target"
+    await page.getByRole('button', { name: 'Back' }).click();
+    await page.getByRole('button', { name: 'Create First Drill' }).click();
+    await page.getByPlaceholder('Enter drill title (optional)').fill('Reasoning Model Drill');
+    await page
+      .getByPlaceholder('Enter original text or expression draft to translate into idiomatic spoken target text...')
+      .fill('Could we get the check, please?');
+
+    await page.getByRole('button', { name: 'Translate to Spoken Target' }).click();
+
+    const targetTextarea = page.getByPlaceholder('Translated spoken target text will appear here...');
+    await expect(targetTextarea).toHaveValue('¿Nos cobras, por favor?');
+
+    // 3. Save and open Drill Workspace
+    await page.getByRole('button', { name: 'Save and Start Drill' }).click();
+    await expect(page.getByText('Reasoning Model Drill')).toBeVisible();
+    await expect(page.getByText('¿Nos cobras, por favor?')).toBeVisible();
+
+    // 4. Select 'cobras' and click "Look Up with AI"
+    await page.evaluate(() => {
+      const targetEl = document.querySelector('p.select-text');
+      if (targetEl && targetEl.firstChild) {
+        const range = document.createRange();
+        range.setStart(targetEl.firstChild, 5);
+        range.setEnd(targetEl.firstChild, 11);
+        const sel = window.getSelection();
+        sel?.removeAllRanges();
+        sel?.addRange(range);
+        targetEl.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      }
+    });
+
+    const dialog = page.getByRole('dialog', { name: 'Word Definition' });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Look Up with AI' }).click();
+
+    await expect(dialog.getByText('/ˈko.βɾas/')).toBeVisible();
+    await expect(dialog.getByText('you charge / bring the bill')).toBeVisible();
+    await expect(dialog.getByText('AI', { exact: true })).toBeVisible();
+
+    // 5. Verify both outgoing payloads honored Max Tokens and Reasoning Effort
+    expect(capturedPayloads).toHaveLength(2);
+    for (const payload of capturedPayloads) {
+      expect(payload.model).toBe('reasoning-model-v4');
+      expect(payload.max_tokens).toBe(3072);
+      expect(payload.output_config).toEqual({ effort: 'low' });
+    }
+  });
 });
 
 

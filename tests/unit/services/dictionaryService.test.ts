@@ -62,12 +62,22 @@ describe('DictionaryService (TDD)', () => {
   });
 
   describe('buildDictionaryPayload', () => {
-    it('constructs correct payload object for Anthropic messages API', () => {
+    it('constructs correct payload object for Anthropic messages API with default 4096 max_tokens', () => {
       const payload = buildDictionaryPayload('custom-model-v1', 'Target Language: es-ES\nText: hola');
       expect(payload.model).toBe('custom-model-v1');
-      expect(payload.max_tokens).toBe(512);
+      expect(payload.max_tokens).toBe(4096);
       expect(payload.system).toContain('expert bilingual lexicographer');
       expect(payload.messages).toEqual([{ role: 'user', content: 'Target Language: es-ES\nText: hola' }]);
+      expect('output_config' in payload).toBe(false);
+    });
+
+    it('supports custom maxTokens and explicit reasoningEffort', () => {
+      const payload = buildDictionaryPayload('reasoning-model', 'Target Language: es-ES\nText: hola', {
+        maxTokens: 2048,
+        reasoningEffort: 'low',
+      });
+      expect(payload.max_tokens).toBe(2048);
+      expect(payload.output_config).toEqual({ effort: 'low' });
     });
   });
 
@@ -149,6 +159,17 @@ describe('DictionaryService (TDD)', () => {
 
       const rawEmpty = JSON.stringify({ translation: '   ' });
       expect(() => parseDictionaryResponse(rawEmpty)).toThrow('Invalid dictionary response format');
+    });
+
+    it('throws actionable truncation error when JSON is cut off at max_tokens', () => {
+      const truncated = '{"ipa": "/o.la/", "translat';
+      expect(() => parseDictionaryResponse(truncated, 'max_tokens')).toThrow(
+        'Dictionary response was truncated at max_tokens. Increase Max Tokens or lower Reasoning Effort in Settings.'
+      );
+    });
+
+    it('rethrows JSON parse error when stop_reason is not max_tokens', () => {
+      expect(() => parseDictionaryResponse('{bad json', 'end_turn')).toThrow();
     });
   });
 
@@ -476,7 +497,66 @@ describe('DictionaryService (TDD)', () => {
         }),
       });
       globalThis.fetch = mockFetch;
-      await expect(service.lookupWord({ text: 'test', lang: 'en' })).rejects.toThrow();
+      await expect(service.lookupWord({ text: 'test', lang: 'en' })).rejects.toThrow(
+        'Model returned an empty text response.'
+      );
+    });
+
+    it('extracts JSON from text block when response includes leading thinking block', async () => {
+      mockGetSettings.mockResolvedValueOnce({
+        ...defaultMockSettings,
+        translation: {
+          ...defaultMockSettings.translation,
+          maxTokens: 3072,
+          reasoningEffort: 'low',
+        },
+      });
+      const mockFetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          content: [
+            { type: 'thinking', thinking: 'Analyzing Spanish verb cobras in restaurant context...' },
+            {
+              type: 'text',
+              text: JSON.stringify({
+                ipa: '/ˈko.βɾas/',
+                partOfSpeech: 'verb',
+                translation: 'you charge / collect payment',
+                contextNote: 'Colloquial Spain usage for asking for the bill',
+              }),
+            },
+          ],
+          stop_reason: 'end_turn',
+        }),
+      });
+      globalThis.fetch = mockFetch;
+
+      const result = await service.lookupWord({
+        text: 'cobras',
+        lang: 'es-ES',
+        contextSentence: '¿Nos cobras?',
+      });
+
+      expect(result.translation).toBe('you charge / collect payment');
+      expect(result.ipa).toBe('/ˈko.βɾas/');
+      const sentBody = JSON.parse(String((mockFetch.mock.calls[0]?.[1] as { body: string }).body));
+      expect(sentBody.max_tokens).toBe(3072);
+      expect(sentBody.output_config).toEqual({ effort: 'low' });
+    });
+
+    it('throws actionable error when thinking exhausts max_tokens without producing text', async () => {
+      const mockFetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          content: [{ type: 'thinking', thinking: 'Very long reasoning...' }],
+          stop_reason: 'max_tokens',
+        }),
+      });
+      globalThis.fetch = mockFetch;
+
+      await expect(service.lookupWord({ text: 'exhausted', lang: 'es-ES' })).rejects.toThrow(
+        'Model reached max_tokens limit before outputting text. Increase Max Tokens or lower Reasoning Effort in Settings.'
+      );
     });
   });
 

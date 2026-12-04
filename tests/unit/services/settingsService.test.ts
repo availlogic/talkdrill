@@ -20,6 +20,8 @@ describe('SettingsService (TDD)', () => {
     expect(settings.theme).toBe('system');
     expect(settings.translation.enabled).toBe(true);
     expect(settings.translation.baseUrl).toBe('https://api.anthropic.com/v1');
+    expect(settings.translation.maxTokens).toBe(4096);
+    expect(settings.translation.reasoningEffort).toBe('default');
     expect(settings.translation.customPrompts?.['es-ES']).toContain('Castilian Spanish');
     expect(settings.translation.customPrompts?.['ja-JP']).toContain('Japanese');
     expect(settings.translation.customPrompts?.['fr-FR']).toContain('French');
@@ -42,6 +44,8 @@ describe('SettingsService (TDD)', () => {
         baseUrl: 'https://my-proxy.workers.dev',
         apiKey: 'sk-ant-custom',
         model: 'claude-3-5-sonnet-20241022',
+        maxTokens: 2048,
+        reasoningEffort: 'low',
       },
       tts: {
         provider: 'elevenlabs',
@@ -63,6 +67,8 @@ describe('SettingsService (TDD)', () => {
     expect(current.theme).toBe('dark');
     expect(current.translation.apiKey).toBe('sk-ant-custom');
     expect(current.translation.baseUrl).toBe('https://my-proxy.workers.dev');
+    expect(current.translation.maxTokens).toBe(2048);
+    expect(current.translation.reasoningEffort).toBe('low');
     expect(current.tts.provider).toBe('elevenlabs');
     expect(current.printOptions.defaultTallyBoxes).toBe(60);
     expect(current.dictionary.voiceURI).toBe('com.apple.speech.synthesis.voice.Monica');

@@ -1,6 +1,14 @@
 import { db } from '../storage/db';
 import { SettingsService } from './settingsService';
 import { TranslationService } from './translationService';
+import {
+  buildAnthropicPayload,
+  extractAnthropicText,
+  assertNonEmptyAnthropicText,
+  type AnthropicMessagesPayload,
+  type AnthropicMessagesResponse,
+  type ReasoningEffort,
+} from '../utils/anthropicHelper';
 import type { WordLookupResult, AppSettings } from '../types/models';
 
 export interface LookupWordParams {
@@ -36,9 +44,22 @@ export interface DictionaryParsedData {
 }
 
 
-export function parseDictionaryResponse(raw: string): DictionaryParsedData {
+function parseJsonRecord(cleaned: string, stopReason?: string | null): Record<string, unknown> {
+  try {
+    return JSON.parse(cleaned) as Record<string, unknown>;
+  } catch (err) {
+    if (stopReason === 'max_tokens') {
+      throw new Error(
+        'Dictionary response was truncated at max_tokens. Increase Max Tokens or lower Reasoning Effort in Settings.'
+      );
+    }
+    throw err;
+  }
+}
+
+export function parseDictionaryResponse(raw: string, stopReason?: string | null): DictionaryParsedData {
   const cleaned = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
-  const parsed = JSON.parse(cleaned) as Record<string, unknown>;
+  const parsed = parseJsonRecord(cleaned, stopReason);
   if (!parsed || typeof parsed.translation !== 'string' || !parsed.translation.trim()) {
     throw new Error('Invalid dictionary response format: missing translation');
   }
@@ -54,18 +75,23 @@ export function parseDictionaryResponse(raw: string): DictionaryParsedData {
 const DICTIONARY_SYSTEM_PROMPT =
   'You are an expert bilingual lexicographer and linguist. Given a foreign word or phrase, its language, and optional surrounding context, produce standard IPA phonetics and clear English translation for language learners. Return ONLY a valid JSON object with keys: "ipa" (string with standard IPA slashes), "partOfSpeech" (string or null), "translation" (concise English meaning), "contextNote" (short note on nuance/formality/conjugation in this context or null). Do not include markdown code block markers or any additional commentary.';
 
-export function buildDictionaryPayload(model: string, userPrompt: string): {
-  model: string;
-  max_tokens: number;
-  system: string;
-  messages: Array<{ role: string; content: string }>;
-} {
-  return {
+export interface DictionaryPayloadOptions {
+  maxTokens?: number | undefined;
+  reasoningEffort?: ReasoningEffort | undefined;
+}
+
+export function buildDictionaryPayload(
+  model: string,
+  userPrompt: string,
+  options?: DictionaryPayloadOptions
+): AnthropicMessagesPayload {
+  return buildAnthropicPayload({
     model,
-    max_tokens: 512,
     system: DICTIONARY_SYSTEM_PROMPT,
-    messages: [{ role: 'user', content: userPrompt }],
-  };
+    userContent: userPrompt,
+    maxTokens: options?.maxTokens,
+    reasoningEffort: options?.reasoningEffort,
+  });
 }
 
 export class DictionaryService {
@@ -97,7 +123,10 @@ export class DictionaryService {
     );
     const model = settings.translation.model?.trim() || 'claude-3-5-sonnet-20241022';
     const userPrompt = buildDictionaryUserPrompt(params.lang, normalizedText, params.contextSentence);
-    const payload = buildDictionaryPayload(model, userPrompt);
+    const payload = buildDictionaryPayload(model, userPrompt, {
+      maxTokens: settings.translation.maxTokens,
+      reasoningEffort: settings.translation.reasoningEffort,
+    });
 
     const res = await fetch(url, {
       method: 'POST',
@@ -109,9 +138,9 @@ export class DictionaryService {
       throw new Error(`Dictionary API error: HTTP ${res.status}`);
     }
 
-    const data = await res.json() as { content?: Array<{ type: string; text: string }> };
-    const rawContent = data.content?.[0]?.text?.trim() || '';
-    return parseDictionaryResponse(rawContent);
+    const data = (await res.json()) as AnthropicMessagesResponse;
+    const rawContent = assertNonEmptyAnthropicText(extractAnthropicText(data), data.stop_reason);
+    return parseDictionaryResponse(rawContent, data.stop_reason);
   }
 
 

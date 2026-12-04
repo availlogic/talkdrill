@@ -161,23 +161,78 @@ describe('TranslationService (TDD)', () => {
     expect(res.outputTokens).toBe(0);
   });
 
-  it('handles empty content or empty text gracefully', async () => {
+  it('throws descriptive error when API returns empty content', async () => {
     const mockFetch = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
         content: [],
+        stop_reason: 'end_turn',
+      }),
+    });
+    globalThis.fetch = mockFetch;
+
+    await expect(
+      service.translate({
+        sourceText: 'Hello',
+        sourceLang: 'en',
+        targetLang: 'es-ES',
+        apiKey: 'test-key',
+      })
+    ).rejects.toThrow('Model returned an empty text response.');
+  });
+
+  it('extracts translation from text block when response includes leading thinking block and forwards maxTokens/reasoningEffort', async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        content: [
+          { type: 'thinking', thinking: 'Translating into natural Castilian Spanish...' },
+          { type: 'text', text: '¿Nos cobras, porfa?' },
+        ],
+        model: 'reasoning-model-v1',
+        stop_reason: 'end_turn',
+        usage: { input_tokens: 12, output_tokens: 45 },
       }),
     });
     globalThis.fetch = mockFetch;
 
     const res = await service.translate({
-      sourceText: 'Hello',
+      sourceText: 'Can we get the check?',
       sourceLang: 'en',
       targetLang: 'es-ES',
       apiKey: 'test-key',
+      model: 'reasoning-model-v1',
+      maxTokens: 4096,
+      reasoningEffort: 'low',
     });
 
-    expect(res.translatedText).toBe('');
+    expect(res.translatedText).toBe('¿Nos cobras, porfa?');
+    expect(res.modelUsed).toBe('reasoning-model-v1');
+    const sentBody = JSON.parse(String((mockFetch.mock.calls[0]?.[1] as { body: string }).body));
+    expect(sentBody.max_tokens).toBe(4096);
+    expect(sentBody.output_config).toEqual({ effort: 'low' });
+  });
+
+  it('throws actionable error when translation response hits max_tokens without text block', async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        content: [{ type: 'thinking', thinking: 'Still thinking...' }],
+        stop_reason: 'max_tokens',
+      }),
+    });
+    globalThis.fetch = mockFetch;
+
+    await expect(
+      service.translate({
+        sourceText: 'Hello',
+        sourceLang: 'en',
+        targetLang: 'es-ES',
+        apiKey: 'test-key',
+      })
+    ).rejects.toThrow(
+      'Model reached max_tokens limit before outputting text. Increase Max Tokens or lower Reasoning Effort in Settings.'
+    );
   });
 
   it('throws error when translation API returns not ok', async () => {

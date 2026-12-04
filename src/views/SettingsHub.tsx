@@ -4,7 +4,13 @@ import { settingsService } from '../services/settingsService';
 import { DictionaryService } from '../services/dictionaryService';
 import { themeManager } from '../utils/themeManager';
 import { speakText } from '../utils/speechHelper';
-import { type AppSettings } from '../types/models';
+import { type AppSettings, type ReasoningEffort } from '../types/models';
+import {
+  DEFAULT_ANTHROPIC_MAX_TOKENS,
+  MIN_ANTHROPIC_MAX_TOKENS,
+  MAX_ANTHROPIC_MAX_TOKENS,
+  normalizeMaxTokens,
+} from '../utils/anthropicHelper';
 import { SpokenPromptEditor } from '../components/SpokenPromptEditor';
 import { DEFAULT_PROMPTS } from '../services/translationService';
 import { CrossDeviceSyncSection } from '../components/CrossDeviceSyncSection';
@@ -71,7 +77,12 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({ onBack }) => {
 
   const handleSaveTranslation = async (e: React.FormEvent) => {
     e.preventDefault();
-    await settingsService.updateSettings({ translation: settings.translation });
+    const normalizedTranslation = {
+      ...settings.translation,
+      maxTokens: normalizeMaxTokens(settings.translation.maxTokens),
+    };
+    setSettings({ ...settings, translation: normalizedTranslation });
+    await settingsService.updateSettings({ translation: normalizedTranslation });
     setStatusMessage('Translation configuration saved.');
     setTimeout(() => setStatusMessage(null), 3000);
   };
@@ -236,6 +247,65 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({ onBack }) => {
               placeholder="sk-ant-..."
               className="w-full text-sm font-mono p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
             />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="ant-max-tokens" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Max Tokens
+              </label>
+              <input
+                id="ant-max-tokens"
+                type="number"
+                min={MIN_ANTHROPIC_MAX_TOKENS}
+                max={MAX_ANTHROPIC_MAX_TOKENS}
+                step={256}
+                value={settings.translation.maxTokens ?? DEFAULT_ANTHROPIC_MAX_TOKENS}
+                onChange={(e) =>
+                  setSettings({
+                    ...settings,
+                    translation: {
+                      ...settings.translation,
+                      maxTokens: e.target.value === '' ? DEFAULT_ANTHROPIC_MAX_TOKENS : Number(e.target.value),
+                    },
+                  })
+                }
+                className="w-full text-sm font-mono p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+              />
+              <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                Total token budget (thinking + output) for both Translation and Word Lookup.
+              </p>
+            </div>
+
+            <div>
+              <label htmlFor="ant-reasoning-effort" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Reasoning Effort (output_config.effort)
+              </label>
+              <select
+                id="ant-reasoning-effort"
+                value={settings.translation.reasoningEffort ?? 'default'}
+                onChange={(e) =>
+                  setSettings({
+                    ...settings,
+                    translation: {
+                      ...settings.translation,
+                      reasoningEffort: e.target.value as ReasoningEffort,
+                    },
+                  })
+                }
+                className="w-full text-sm p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+              >
+                <option value="default">Provider Default (Omit)</option>
+                <option value="low">Low (Fastest / Least Thinking)</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="xhigh">Extra High</option>
+                <option value="max">Max</option>
+              </select>
+              <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                Leave on Provider Default for maximum compatibility, or pick Low for reasoning models.
+              </p>
+            </div>
           </div>
 
           <div className="pt-1">

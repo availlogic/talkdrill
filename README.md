@@ -206,6 +206,7 @@ npx wrangler pages deploy dist --project-name talkdrill
 - **MiniMax 等兼容服务**：输入完整服务路径如 `https://api.minimax.cn/anthropic/v1/messages` 或 `https://api.minimaxi.com/anthropic/v1/messages`
 - **OpenRouter 等网关**：支持输入 `https://openrouter.ai/api/v1`
 - **Cloudflare Pages 同源代理 (推荐)**：在设置页中勾选 "Route through Cloudflare Same-Origin Proxy"，请求将通过同源 `/api/proxy/anthropic` 由边缘节点向目标大模型发起服务端请求（对齐 relocate_wise 方案），彻底消除浏览器跨域 CORS 预检报错（如 MiniMax 对 `anthropic-version` 请求头的拦截限制）。亦可直接将 Base URL 配置为 `/api/proxy/anthropic`。
+- **多 Block 推理模型与参数控制**：通过 `src/utils/anthropicHelper.ts` 按 Anthropic Messages API 标准自动提取所有 `type === "text"` 内容块（兼容包含前置 `thinking` 块的推理模型），同时在设置页支持配置通用 **Max Tokens**（默认 `4096`，同时作用于翻译与查词）及 **Reasoning Effort**（对应标准 `output_config.effort`，默认 `Provider Default` 不发送该字段，需要时可选 `low` / `medium` / `high` / `xhigh` / `max`）。
 
 ---
 

@@ -67,6 +67,8 @@ export const CorpusStudio: React.FC<CorpusStudioProps> = ({ onCancel, onStartDri
         apiKey: settings.translation.apiKey || 'mock-key',
         baseUrl: settings.translation.baseUrl,
         model: settings.translation.model,
+        maxTokens: settings.translation.maxTokens,
+        reasoningEffort: settings.translation.reasoningEffort,
         customPrompt: settings.translation.customPrompt,
         customPrompts: settings.translation.customPrompts,
         useProxy: settings.translation.useProxy,

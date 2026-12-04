@@ -92,6 +92,14 @@ describe('SettingsHub View (TDD)', () => {
     fireEvent.change(modelInput, { target: { value: 'claude-3-7-sonnet' } });
     fireEvent.change(keyInput, { target: { value: 'sk-ant-test-key' } });
 
+    const maxTokensInput = (await screen.findByLabelText(/Max Tokens/i)) as HTMLInputElement;
+    const reasoningEffortSelect = (await screen.findByLabelText(/Reasoning Effort/i)) as HTMLSelectElement;
+    expect(maxTokensInput.value).toBe('4096');
+    expect(reasoningEffortSelect.value).toBe('default');
+
+    fireEvent.change(maxTokensInput, { target: { value: '2048' } });
+    fireEvent.change(reasoningEffortSelect, { target: { value: 'low' } });
+
     const saveBtn = screen.getByRole('button', { name: 'Save Translation Settings' });
     fireEvent.click(saveBtn);
 
@@ -100,6 +108,8 @@ describe('SettingsHub View (TDD)', () => {
       expect(saved.translation.baseUrl).toBe('https://custom-proxy.internal/v1');
       expect(saved.translation.model).toBe('claude-3-7-sonnet');
       expect(saved.translation.apiKey).toBe('sk-ant-test-key');
+      expect(saved.translation.maxTokens).toBe(2048);
+      expect(saved.translation.reasoningEffort).toBe('low');
     });
   });
 

@@ -1,6 +1,7 @@
 import { db } from '../storage/db';
 import { type AppSettings } from '../types/models';
 import { DEFAULT_PROMPTS } from './translationService';
+import { DEFAULT_ANTHROPIC_MAX_TOKENS } from '../utils/anthropicHelper';
 import { syncManager } from './syncManager';
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -10,6 +11,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
     baseUrl: 'https://api.anthropic.com/v1',
     apiKey: '',
     model: 'claude-3-5-sonnet-20241022',
+    maxTokens: DEFAULT_ANTHROPIC_MAX_TOKENS,
+    reasoningEffort: 'default',
     customPrompts: { ...DEFAULT_PROMPTS },
     useProxy: true,
   },

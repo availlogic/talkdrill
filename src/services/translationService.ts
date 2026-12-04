@@ -1,4 +1,11 @@
 import { getAnthropicMessagesEndpoint } from '../utils/urlHelper';
+import {
+  buildAnthropicPayload,
+  extractAnthropicText,
+  assertNonEmptyAnthropicText,
+  type AnthropicMessagesResponse,
+  type ReasoningEffort,
+} from '../utils/anthropicHelper';
 
 export interface TranslateRequest {
   sourceText: string;
@@ -7,6 +14,8 @@ export interface TranslateRequest {
   apiKey: string;
   baseUrl?: string | undefined;
   model?: string | undefined;
+  maxTokens?: number | undefined;
+  reasoningEffort?: ReasoningEffort | undefined;
   customPrompt?: string | undefined;
   customPrompts?: Record<string, string> | undefined;
   useProxy?: boolean | undefined;
@@ -94,12 +103,13 @@ export class TranslationService implements ITranslationService {
     const model = request.model || 'claude-3-5-sonnet-20241022';
     const systemPrompt = this.buildSpokenPrompt(request.targetLang, request.customPrompt, request.customPrompts);
 
-    const payload = {
+    const payload = buildAnthropicPayload({
       model,
-      max_tokens: 1024,
       system: systemPrompt,
-      messages: [{ role: 'user', content: request.sourceText }],
-    };
+      userContent: request.sourceText,
+      maxTokens: request.maxTokens,
+      reasoningEffort: request.reasoningEffort,
+    });
 
     const res = await fetch(url, {
       method: 'POST',
@@ -111,13 +121,8 @@ export class TranslationService implements ITranslationService {
       throw new Error(`Translation API error: HTTP ${res.status}`);
     }
 
-    const data = await res.json() as {
-      content: Array<{ type: string; text: string }>;
-      model: string;
-      usage?: { input_tokens?: number; output_tokens?: number };
-    };
-
-    const translatedText = data.content?.[0]?.text?.trim() || '';
+    const data = (await res.json()) as AnthropicMessagesResponse;
+    const translatedText = assertNonEmptyAnthropicText(extractAnthropicText(data), data.stop_reason);
     return {
       translatedText,
       modelUsed: data.model || model,

@@ -83,11 +83,14 @@ describe('CorpusStudio View (TDD)', () => {
     const sourceArea = screen.getByPlaceholderText('Enter original text or expression draft to translate into idiomatic spoken target text...');
     fireEvent.change(sourceArea, { target: { value: '买单，谢谢。' } });
 
-    // Mock fetch for translation
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+    // Mock fetch for translation with leading thinking block
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
       ok: true,
       json: async () => ({
-        content: [{ type: 'text', text: 'La cuenta, por favor.' }],
+        content: [
+          { type: 'thinking', thinking: 'Reasoning about natural phrasing...' },
+          { type: 'text', text: 'La cuenta, por favor.' },
+        ],
       }),
     } as Response);
 
@@ -98,6 +101,10 @@ describe('CorpusStudio View (TDD)', () => {
       const targetArea = screen.getByPlaceholderText('Translated spoken target text will appear here...') as HTMLTextAreaElement;
       expect(targetArea.value).toBe('La cuenta, por favor.');
     });
+
+    const sentBody = JSON.parse(String((fetchSpy.mock.calls[0]?.[1] as { body: string }).body));
+    expect(sentBody.max_tokens).toBe(4096);
+    expect('output_config' in sentBody).toBe(false);
   });
 
   it('calls onCancel when cancel button is clicked', () => {
